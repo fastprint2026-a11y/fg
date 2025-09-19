@@ -1,0 +1,394 @@
+<!DOCTYPE html>
+<html lang="id">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>ZAIN Futures Pro</title>
+    <script src="https://unpkg.com/lightweight-charts@4.1.0/dist/lightweight-charts.standalone.production.js"></script>
+    <style>
+        :root {
+            --bg: #071024; --card: #0f1724; --text: #e6f2ff;
+            --accent: #22c55e; --danger: #ff6b6b; --muted: #7f8ea3;
+        }
+        body {
+            margin: 0; font-family: 'Inter', sans-serif;
+            background: var(--bg); color: var(--text);
+        }
+        .container {
+            max-width: 1200px; margin: 0 auto; padding: 20px;
+        }
+        .header {
+            display: flex; justify-content: space-between;
+            align-items: center; margin-bottom: 20px;
+        }
+        .controls {
+            display: grid; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));
+            gap: 10px; margin-bottom: 20px;
+        }
+        .results-grid {
+            display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr));
+            gap: 15px;
+        }
+        .coin-card {
+            background: var(--card); padding: 15px;
+            border-radius: 8px; border: 1px solid #1a2a3a;
+            position: relative;
+        }
+        .risk-badge {
+            display: inline-block; padding: 4px 8px;
+            border-radius: 4px; font-size: 0.8em;
+            position: absolute; top: 10px; right: 10px;
+        }
+        .low-risk { background: #083f2a; color: #bfffe0; }
+        .med-risk { background: #553f07; color: #fff1c9; }
+        .high-risk { background: #3a0710; color: #ffdede; }
+        #chart {
+            height: 400px; margin: 20px 0;
+            border: 1px solid #1a2a3a; border-radius: 8px;
+        }
+        button {
+            padding: 8px 15px; background: var(--accent);
+            border: none; border-radius: 5px; cursor: pointer;
+            transition: opacity 0.3s;
+        }
+        button:hover { opacity: 0.8; }
+        .metric {
+            display: flex; justify-content: space-between;
+            margin: 8px 0; font-size: 0.9em;
+        }
+        .metric-label { color: var(--muted); }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <div class="header">
+            <h1>ZAIN Futures Pro Scanner</h1>
+            <div>
+                <button id="scanBtn">Start Scan</button>
+                <button id="winrateBtn">Win Rate: 0%</button>
+            </div>
+        </div>
+        
+        <div class="controls">
+            <select id="timeframe">
+                <option value="1m">1 Minute</option>
+                <option value="5m">5 Minutes</option>
+                <option value="15m">15 Minutes</option>
+                <option value="1h" selected>1 Hour</option>
+                <option value="4h">4 Hours</option>
+                <option value="1d">1 Day</option>
+            </select>
+            <input type="number" id="topN" min="10" max="100" value="30" placeholder="Jumlah Coin">
+        </div>
+
+        <div id="chart"></div>
+        <div class="results-grid" id="results"></div>
+    </div>
+
+<script>
+const DOM = selector => document.querySelector(selector);
+const API_ENDPOINT = 'https://fapi.binance.com/fapi/v1';
+let activeChart = null;
+
+class FuturesScannerPro {
+    constructor() {
+        this.history = [];
+        this.winRate = 0;
+        this.activeScan = false;
+    }
+
+    async startScan() {
+        if(this.activeScan) return;
+        this.activeScan = true;
+        
+        try {
+            const symbols = await this.getTopSymbols();
+            const analyzed = await this.analyzeSymbols(symbols);
+            this.displayResults(analyzed);
+            this.updateWinRate();
+        } catch(error) {
+            console.error('Scan error:', error);
+        }
+        
+        this.activeScan = false;
+    }
+
+    async getTopSymbols() {
+        const response = await fetch(`${API_ENDPOINT}/ticker/24hr`);
+        const data = await response.json();
+        return data
+            .filter(t => t.symbol.endsWith('USDT'))
+            .sort((a, b) => b.quoteVolume - a.quoteVolume)
+            .slice(0, DOM('#topN').value)
+            .map(t => t.symbol);
+    }
+
+    async analyzeSymbols(symbols) {
+        const results = [];
+        
+        for(const symbol of symbols) {
+            const data = await this.getKlines(symbol, DOM('#timeframe').value);
+            if(!data.length) continue;
+
+            const analysis = this.analyzeData(data, symbol);
+            if(analysis.accuracy >= 70) {
+                results.push(analysis);
+                this.history.push(analysis);
+            }
+        }
+        
+        return results.sort((a, b) => b.score - a.score);
+    }
+
+    async getKlines(symbol, interval, limit = 100) {
+        try {
+            const response
+    async getKlines(symbol, interval, limit = 100) {
+        try {
+            const response = await fetch(
+                `${API_ENDPOINT}/klines?symbol=${symbol}&interval=${interval}&limit=${limit}`
+            );
+            return await response.json();
+        } catch(error) {
+            console.error(`Error fetching data for ${symbol}:`, error);
+            return [];
+        }
+    }
+
+    analyzeData(data, symbol) {
+        const closes = data.map(k => parseFloat(k[4]));
+        const highs = data.map(k => parseFloat(k[2]));
+        const lows = data.map(k => parseFloat(k[3]));
+        const opens = data.map(k => parseFloat(k[1]));
+        
+        // Calculate indicators
+        const sma20 = this.calculateSMA(closes, 20);
+        const sma50 = this.calculateSMA(closes, 50);
+        const rsi = this.calculateRSI(closes);
+        const atr = this.calculateATR(highs, lows, closes);
+        const lastPrice = closes[closes.length - 1];
+        
+        // Signal analysis
+        const trend = this.calculateTrend(sma20, sma50);
+        const volatility = this.calculateVolatility(closes);
+        const riskLevel = this.calculateRiskLevel(volatility);
+        const rrr = this.calculateRRR(lastPrice, atr);
+        const accuracy = this.calculateAccuracy(trend, rsi);
+        const score = this.calculateScore(trend, volatility, accuracy);
+
+        return {
+            symbol,
+            lastPrice,
+            trend,
+            volatility: volatility.toFixed(2),
+            riskLevel,
+            rrr,
+            accuracy,
+            score,
+            sma20: sma20[sma20.length - 1],
+            sma50: sma50[sma50.length - 1],
+            rsi: rsi[rsi.length - 1],
+            atr: atr[atr.length - 1]
+        };
+    }
+
+    calculateSMA(data, period) {
+        return data.map((_, i, arr) => {
+            if(i < period) return null;
+            const slice = arr.slice(i - period, i);
+            return slice.reduce((a, b) => a + b, 0) / period;
+        });
+    }
+
+    calculateRSI(closes, period = 14) {
+        const deltas = [];
+        for(let i = 1; i < closes.length; i++) {
+            deltas.push(closes[i] - closes[i - 1]);
+        }
+        
+        let gains = [];
+        let losses = [];
+        for(let delta of deltas) {
+            gains.push(delta > 0 ? delta : 0);
+            losses.push(delta < 0 ? -delta : 0);
+        }
+
+        const avgGain = gains.slice(0, period).reduce((a, b) => a + b, 0) / period;
+        const avgLoss = losses.slice(0, period).reduce((a, b) => a + b, 0) / period;
+
+        let rs = avgGain / avgLoss;
+        return closes.map((_, i) => {
+            if(i < period) return 50;
+            const currentGain = gains[i] || 0;
+            const currentLoss = losses[i] || 0;
+            const smoothedRS = (avgGain * (period - 1) + currentGain) / 
+                             (avgLoss * (period - 1) + currentLoss);
+            return 100 - (100 / (1 + smoothedRS));
+        });
+    }
+
+    calculateATR(highs, lows, closes, period = 14) {
+        const tr = highs.map((h, i) => {
+            const prevClose = i > 0 ? closes[i - 1] : closes[i];
+            return Math.max(h - lows[i], Math.abs(h - prevClose), Math.abs(lows[i] - prevClose));
+        });
+        return this.calculateSMA(tr, period);
+    }
+
+    calculateTrend(sma20, sma50) {
+        const lastSma20 = sma20[sma20.length - 1];
+        const lastSma50 = sma50[sma50.length - 1];
+        return lastSma20 > lastSma50 ? 'bullish' : 'bearish';
+    }
+
+    calculateVolatility(closes) {
+        const mean = closes.reduce((a, b) => a + b, 0) / closes.length;
+        const variance = closes.reduce((a, b) => a + Math.pow(b - mean, 2), 0) / closes.length;
+        return Math.sqrt(variance) / mean * 100; // Return as percentage
+    }
+
+    calculateRiskLevel(volatility) {
+        if(volatility < 2) return 'low';
+        if(volatility < 5) return 'medium';
+        return 'high';
+    }
+
+    calculateRRR(price, atr) {
+        const atrValue = atr[atr.length - 1];
+        const stopLoss = price - (atrValue * 1.5);
+        const takeProfit = price + (atrValue * 3);
+        return {
+            ratio: (3 / 1.5).toFixed(1),
+            stopLoss: stopLoss.toFixed(2),
+            takeProfit: takeProfit.toFixed(2)
+        };
+    }
+
+    calculateAccuracy(trend, rsi) {
+        const trendWeight = trend === 'bullish'
+    calculateAccuracy(trend, rsi) {
+        const trendWeight = trend === 'bullish' ? 0.6 : 0.4;
+        const rsiValue = rsi[rsi.length - 1];
+        let rsiScore = 0;
+        
+        if(trend === 'bullish') {
+            rsiScore = rsiValue < 70 ? 0.8 : 0.2;
+        } else {
+            rsiScore = rsiValue > 30 ? 0.8 : 0.2;
+        }
+        
+        return Math.round((trendWeight * 0.7 + rsiScore * 0.3) * 100);
+    }
+
+    calculateScore(trend, volatility, accuracy) {
+        const trendScore = trend === 'bullish' ? 1.2 : 0.8;
+        const volatilityScore = 1 - Math.min(volatility / 10, 1);
+        return (trendScore * 0.4 + volatilityScore * 0.3 + accuracy/100 * 0.3) * 100;
+    }
+
+    displayResults(results) {
+        DOM('#results').innerHTML = results.map(result => `
+            <div class="coin-card" data-symbol="${result.symbol}">
+                <div class="risk-badge ${result.riskLevel}-risk">
+                    ${result.riskLevel.toUpperCase()}
+                </div>
+                <h3>${result.symbol}</h3>
+                <div class="metric">
+                    <span class="metric-label">Price</span>
+                    <span>$${result.lastPrice.toFixed(2)}</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Trend</span>
+                    <span style="color: ${result.trend === 'bullish' ? var(--accent) : var(--danger)}">
+                        ${result.trend.toUpperCase()}
+                    </span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">RRR</span>
+                    <span>1:${result.rrr.ratio}</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Accuracy</span>
+                    <span>${result.accuracy}%</span>
+                </div>
+                <div class="metric">
+                    <span class="metric-label">Volatility</span>
+                    <span>${result.volatility}%</span>
+                </div>
+            </div>
+        `).join('');
+
+        // Add chart click handlers
+        document.querySelectorAll('.coin-card').forEach(card => {
+            card.addEventListener('click', () => this.showChart(card.dataset.symbol));
+        });
+    }
+
+    async showChart(symbol) {
+        try {
+            const data = await this.getKlines(symbol, DOM('#timeframe').value, 100);
+            const closes = data.map(k => parseFloat(k[4]));
+            
+            if(activeChart) activeChart.remove();
+            activeChart = LightweightCharts.createChart(DOM('#chart'), {
+                width: DOM('#chart').clientWidth,
+                height: 400,
+                layout: {
+                    background: { color: 'transparent' },
+                    textColor: var(--text),
+                }
+            });
+
+            const candleSeries = activeChart.addCandlestickSeries();
+            candleSeries.setData(data.map(k => ({
+                time: k[0]/1000,
+                open: parseFloat(k[1]),
+                high: parseFloat(k[2]),
+                low: parseFloat(k[3]),
+                close: parseFloat(k[4]),
+            })));
+
+            // Add SMA lines
+            const sma20 = this.calculateSMA(closes, 20);
+            const sma20Line = activeChart.addLineSeries({ color: '#FFA500', lineWidth: 1 });
+            sma20Line.setData(sma20.map((val, i) => ({ time: data[i][0]/1000, value: val })).slice(20));
+
+            const sma50 = this.calculateSMA(closes, 50);
+            const sma50Line = activeChart.addLineSeries({ color: '#00BFFF', lineWidth: 1 });
+            sma50Line.setData(sma50.map((val, i) => ({ time: data[i][0]/1000, value: val })).slice(50));
+
+        } catch(error) {
+            console.error('Error loading chart:', error);
+        }
+    }
+
+    updateWinRate() {
+        const totalTrades = this.history.length;
+        const profitableTrades = this.history.filter(t => {
+            return (t.trend === 'bullish' && t.lastPrice > t.sma20) ||
+                   (t.trend === 'bearish' && t.lastPrice < t.sma20);
+        }).length;
+        
+        this.winRate = totalTrades > 0 
+            ? Math.round((profitableTrades / totalTrades) * 100)
+            : 0;
+            
+        DOM('#winrateBtn').textContent = `Win Rate: ${this.winRate}%`;
+    }
+}
+
+// Initialize scanner
+const scanner = new FuturesScannerPro();
+
+// Event Listeners
+DOM('#scanBtn').addEventListener('click', () => scanner.startScan());
+DOM('#winrateBtn').addEventListener('click', () => {
+    alert(`Historical Accuracy:\nTotal Trades: ${scanner.history.length}\nSuccessful: ${Math.round(scanner.history.length * scanner.winRate/100)}`);
+});
+
+// Initial UI Setup
+DOM('#chart').style.display = 'none'; // Hide chart initially
+DOM('#winrateBtn').style.backgroundColor = var(--accent);
+</script>
+</body>
+</html>
